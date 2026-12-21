@@ -1,170 +1,76 @@
 <!doctype html>
 <html lang="it">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101b2d">
-  <title>La mia stazione meteo</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #0b1423; --panel: #142238; --panel2: #192b44;
-      --text: #edf4ff; --muted: #9db0ca; --line: #2a405e;
-      --blue: #62b5ff; --cyan: #54dfd0; --amber: #ffc66d;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0; min-height: 100vh; color: var(--text);
-      font-family: system-ui, -apple-system, Segoe UI, sans-serif;
-      background: radial-gradient(ellipse at top, #172b46 0, var(--bg) 58%);
-    }
-    .wrap { width: min(1100px, calc(100% - 32px)); margin: 0 auto; padding: 34px 0 48px; }
-    header { display:flex; justify-content:space-between; align-items:flex-start; gap:18px; margin-bottom:26px; }
-    h1 { font-size: clamp(1.7rem, 4vw, 2.5rem); margin:0 0 7px; letter-spacing:-.04em; }
-    .sub, .muted { color:var(--muted); }
-    .status { border:1px solid var(--line); background:#142238cc; padding:9px 13px; border-radius:999px; font-size:.86rem; white-space:nowrap; }
-    .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--amber); margin-right:7px; }
-    .dot.ok { background:#51d69a; }
-    .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
-    .card { background:linear-gradient(145deg,var(--panel),#101d30); border:1px solid var(--line); border-radius:20px; padding:21px; box-shadow:0 12px 35px #0002; }
-    .metric { min-height:190px; }
-    .metric-head { display:flex; align-items:center; justify-content:space-between; color:var(--muted); font-size:.95rem; }
-    .symbol { font-size:1.35rem; }
-    .value { font-size:clamp(2.5rem,7vw,4rem); font-weight:700; letter-spacing:-.06em; margin:17px 0 5px; }
-    .unit { font-size:1.2rem; color:var(--muted); font-weight:500; letter-spacing:0; }
-    .detail { color:var(--muted); font-size:.9rem; }
-    .chart-card { grid-column:span 2; }
-    .chart-title { margin:0 0 16px; font-size:1.05rem; }
-    .chart-box { height:260px; position:relative; }
-    .foot { display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-top:17px; color:var(--muted); font-size:.86rem; }
-    .error { color:#ffb5a8; }
-    @media (max-width:650px) {
-      .wrap { width:min(100% - 22px, 560px); padding-top:23px; }
-      header { flex-direction:column; }
-      .grid { grid-template-columns:1fr; gap:12px; }
-      .chart-card { grid-column:span 1; }
-      .metric { min-height:155px; }
-      .chart-box { height:230px; }
-    }
-  </style>
-</head>
-<body>
-  <main class="wrap">
-    <header>
-      <div>
-        <h1>La mia stazione meteo</h1>
-        <div class="sub">Monitoraggio in tempo reale · NodeMCU ESP8266 + SHT30</div>
-      </div>
-      <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Caricamento dati…</span></div>
-    </header>
-
-    <section class="grid">
-      <article class="card metric">
-        <div class="metric-head"><span>Temperatura</span><span class="symbol">🌡️</span></div>
-        <div class="value" id="temperature">— <span class="unit">°C</span></div>
-        <div class="detail">Ultima misurazione ricevuta</div>
-      </article>
-      <article class="card metric">
-        <div class="metric-head"><span>Umidità relativa</span><span class="symbol">💧</span></div>
-        <div class="value" id="humidity">— <span class="unit">%</span></div>
-        <div class="detail">Ultima misurazione ricevuta</div>
-      </article>
-      <article class="card chart-card">
-        <h2 class="chart-title">Andamento della temperatura</h2>
-        <div class="chart-box"><canvas id="temperatureChart"></canvas></div>
-      </article>
-      <article class="card chart-card">
-        <h2 class="chart-title">Andamento dell'umidità</h2>
-        <div class="chart-box"><canvas id="humidityChart"></canvas></div>
-      </article>
-    </section>
-    <div class="foot">
-      <span id="updated">Ultimo aggiornamento: —</span>
-      <span id="lastEntry">Registrazione: —</span>
-      <span>Aggiornamento automatico ogni 60 secondi</span>
-    </div>
-    <p class="foot">Dati forniti da ThingSpeak · Canale 3625499</p>
-  </main>
-
-  <script>
-    const CHANNEL_ID = "3625499";
-    const RESULTS = 100;
-    const API = `https://api.thingspeak.com/channels/${CHANNEL_ID}/feeds.json?results=${RESULTS}`;
-
-    const commonOptions = {
-      responsive: true, maintainAspectRatio: false,
-      interaction: { mode: "index", intersect: false },
-      plugins: {
-        legend: { display: false },
-        tooltip: { backgroundColor: "#0b1423", titleColor: "#edf4ff", bodyColor: "#edf4ff" }
-      },
-      scales: {
-        x: { ticks: { color: "#9db0ca", maxTicksLimit: 7 }, grid: { color: "#2a405e55" } },
-        y: { ticks: { color: "#9db0ca" }, grid: { color: "#2a405e" } }
-      }
-    };
-
-    const tempChart = new Chart(document.getElementById("temperatureChart"), {
-      type: "line",
-      data: { labels: [], datasets: [{ data: [], borderColor: "#62b5ff", backgroundColor: "#62b5ff22",
-        fill: true, tension: .3, pointRadius: 2, borderWidth: 2 }] },
-      options: { ...commonOptions, plugins: { ...commonOptions.plugins,
-        tooltip: { ...commonOptions.plugins.tooltip, callbacks: { label: c => `${c.parsed.y.toFixed(2)} °C` } } },
-        scales: { ...commonOptions.scales, y: { ...commonOptions.scales.y, title: { display: true, text: "°C", color: "#9db0ca" } } } }
-    });
-
-    const humChart = new Chart(document.getElementById("humidityChart"), {
-      type: "line",
-      data: { labels: [], datasets: [{ data: [], borderColor: "#54dfd0", backgroundColor: "#54dfd022",
-        fill: true, tension: .3, pointRadius: 2, borderWidth: 2 }] },
-      options: { ...commonOptions, plugins: { ...commonOptions.plugins,
-        tooltip: { ...commonOptions.plugins.tooltip, callbacks: { label: c => `${c.parsed.y.toFixed(2)} %` } } },
-        scales: { ...commonOptions.scales, y: { ...commonOptions.scales.y, min: 0, max: 100,
-          title: { display: true, text: "%", color: "#9db0ca" } } } }
-    });
-
-    function formatDate(value) {
-      return new Date(value).toLocaleString("it-IT", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" });
-    }
-
-    async function loadData() {
-      const statusText = document.getElementById("statusText");
-      const statusDot = document.getElementById("statusDot");
-      try {
-        const response = await fetch(API, { cache: "no-store" });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const json = await response.json();
-        const feeds = (json.feeds || []).filter(f => f.field1 !== null || f.field2 !== null);
-        if (!feeds.length) throw new Error("Nessuna misura disponibile. Controlla che il canale sia pubblico e che contenga dati.");
-
-        const latest = [...feeds].reverse().find(f => f.field1 !== null || f.field2 !== null);
-        document.getElementById("temperature").innerHTML =
-          `${latest.field1 !== null ? Number(latest.field1).toFixed(2) : "—"} <span class="unit">°C</span>`;
-        document.getElementById("humidity").innerHTML =
-          `${latest.field2 !== null ? Number(latest.field2).toFixed(2) : "—"} <span class="unit">%</span>`;
-
-        const labels = feeds.map(f => formatDate(f.created_at));
-        tempChart.data.labels = labels;
-        tempChart.data.datasets[0].data = feeds.map(f => f.field1 === null ? null : Number(f.field1));
-        humChart.data.labels = labels;
-        humChart.data.datasets[0].data = feeds.map(f => f.field2 === null ? null : Number(f.field2));
-        tempChart.update();
-        humChart.update();
-
-        document.getElementById("updated").textContent = `Ultimo aggiornamento: ${new Date().toLocaleTimeString("it-IT")}`;
-        document.getElementById("lastEntry").textContent = `Ultima misura: ${formatDate(latest.created_at)}`;
-        statusText.textContent = "Collegata a ThingSpeak";
-        statusDot.classList.add("ok");
-      } catch (error) {
-        statusText.textContent = "Dati non disponibili";
-        statusDot.classList.remove("ok");
-        document.getElementById("updated").innerHTML = `<span class="error">${error.message}</span>`;
-      }
-    }
-
-    loadData();
-    setInterval(loadData, 60000);
-  </script>
-</body>
-</html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101b2d"><title>La mia stazione meteo</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#0b1423;--panel:#142238;--text:#edf4ff;--muted:#9db0ca;--line:#2a405e;--blue:#62b5ff;--cyan:#54dfd0;--green:#51d69a}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;color:var(--text);font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:radial-gradient(ellipse at top,#172b46 0,var(--bg) 58%)}
+.wrap{width:min(1120px,calc(100% - 32px));margin:auto;padding:32px 0 46px}header{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;margin-bottom:22px}
+h1{font-size:clamp(1.7rem,4vw,2.5rem);margin:0 0 7px;letter-spacing:-.04em}h2{font-size:1.04rem;margin:0}.sub,.muted,.detail{color:var(--muted)}
+.status{border:1px solid var(--line);background:#142238cc;padding:9px 13px;border-radius:999px;font-size:.86rem;white-space:nowrap}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#ffc66d;margin-right:7px}.dot.ok{background:var(--green)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.card{background:linear-gradient(145deg,var(--panel),#101d30);border:1px solid var(--line);border-radius:20px;padding:20px;box-shadow:0 12px 35px #0002}
+.metric{min-height:174px;display:flex;flex-direction:column;justify-content:space-between}.metric-head{display:flex;align-items:center;justify-content:space-between;color:var(--muted)}.symbol{font-size:1.35rem}
+.value{font-size:clamp(2.4rem,7vw,3.8rem);font-weight:750;letter-spacing:-.06em;margin:12px 0 3px}.unit{font-size:1.1rem;color:var(--muted);font-weight:500;letter-spacing:0}.detail{font-size:.88rem}
+.statline{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;font-size:.84rem;color:var(--muted)}.chart-card{grid-column:span 2}
+.chart-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;flex-wrap:wrap}.range{display:flex;gap:6px;background:#0b1728;border:1px solid var(--line);border-radius:12px;padding:4px}
+.range button{border:0;border-radius:8px;padding:7px 11px;color:var(--muted);background:transparent;font:inherit;cursor:pointer}.range button.active{background:#294563;color:white}
+.chart-box{height:270px;position:relative}.foot{display:flex;justify-content:space-between;flex-wrap:wrap;gap:9px;margin-top:17px;color:var(--muted);font-size:.84rem}.notice{margin-top:15px;color:var(--muted);font-size:.82rem;line-height:1.5}.error{color:#ffb5a8}
+@media(max-width:650px){.wrap{width:calc(100% - 22px);padding-top:22px}header{flex-direction:column}.grid{grid-template-columns:1fr;gap:11px}.chart-card{grid-column:span 1}.metric{min-height:150px}.chart-box{height:235px}.card{padding:17px}}
+</style></head>
+<body><main class="wrap">
+<header><div><h1>La mia stazione meteo</h1><div class="sub">NodeMCU ESP8266 · Sensore SHT30 · Dati ThingSpeak</div></div>
+<div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Caricamento…</span></div></header>
+<section class="grid">
+<article class="card metric"><div class="metric-head"><span>Temperatura</span><span class="symbol">🌡️</span></div><div>
+<div class="value" id="temperature">— <span class="unit">°C</span></div><div class="detail" id="tempTime">Ultima misurazione: —</div>
+<div class="statline"><span id="tempMin">Min: —</span><span id="tempMax">Max: —</span><span id="tempAvg">Media: —</span></div></div></article>
+<article class="card metric"><div class="metric-head"><span>Umidità relativa</span><span class="symbol">💧</span></div><div>
+<div class="value" id="humidity">— <span class="unit">%</span></div><div class="detail" id="humTime">Ultima misurazione: —</div>
+<div class="statline"><span id="humMin">Min: —</span><span id="humMax">Max: —</span><span id="humAvg">Media: —</span></div></div></article>
+<article class="card chart-card"><div class="chart-head"><h2>Andamento temperatura</h2><div class="range"><button class="active" data-range="24">24 ore</button><button data-range="168">7 giorni</button></div></div><div class="chart-box"><canvas id="temperatureChart"></canvas></div></article>
+<article class="card chart-card"><div class="chart-head"><h2>Andamento umidità</h2><div class="range"><button class="active" data-range="24">24 ore</button><button data-range="168">7 giorni</button></div></div><div class="chart-box"><canvas id="humidityChart"></canvas></div></article>
+</section>
+<div class="foot"><span id="updated">Ultimo controllo: —</span><span id="lastEntry">Ultima registrazione: —</span><span>Ricarica automatica ogni 60 secondi</span></div>
+<p class="notice">Le statistiche si riferiscono all'intervallo selezionato. Il canale ThingSpeak deve essere pubblico per consentire la lettura senza chiavi API private.</p>
+</main>
+<script>
+const CHANNEL_ID="3625499";
+// Circa 2016 misure coprono 7 giorni con un invio ogni 5 minuti.
+const API=`https://api.thingspeak.com/channels/${CHANNEL_ID}/feeds.json?results=2200`;
+let allFeeds=[],selectedHours=24;
+const baseOptions={responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},
+plugins:{legend:{display:false},tooltip:{backgroundColor:"#0b1423",titleColor:"#edf4ff",bodyColor:"#edf4ff"}},
+scales:{x:{ticks:{color:"#9db0ca",maxTicksLimit:8},grid:{color:"#2a405e55"}},y:{ticks:{color:"#9db0ca"},grid:{color:"#2a405e"}}}};
+function makeChart(id,color,suffix,yOptions={}){return new Chart(document.getElementById(id),{type:"line",
+data:{labels:[],datasets:[{data:[],borderColor:color,backgroundColor:color+"22",fill:true,tension:.28,pointRadius:1.5,pointHoverRadius:4,borderWidth:2,spanGaps:false}]},
+options:{...baseOptions,plugins:{...baseOptions.plugins,tooltip:{...baseOptions.plugins.tooltip,callbacks:{label:c=>`${Number(c.parsed.y).toFixed(2)} ${suffix}`}}},
+scales:{...baseOptions.scales,y:{...baseOptions.scales.y,...yOptions}}}})}
+const tempChart=makeChart("temperatureChart","#62b5ff","°C");
+const humChart=makeChart("humidityChart","#54dfd0","%",{min:0,max:100});
+function fmtDate(v,year=false){return new Date(v).toLocaleString("it-IT",year?{day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit"}:{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}
+function values(feeds,field){return feeds.map(f=>f[field]).filter(v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))).map(Number)}
+function setStats(prefix,vals,unit){if(!vals.length)return;const min=Math.min(...vals),max=Math.max(...vals),avg=vals.reduce((a,b)=>a+b,0)/vals.length;
+document.getElementById(prefix+"Min").textContent=`Min: ${min.toFixed(1)}${unit}`;
+document.getElementById(prefix+"Max").textContent=`Max: ${max.toFixed(1)}${unit}`;
+document.getElementById(prefix+"Avg").textContent=`Media: ${avg.toFixed(1)}${unit}`}
+function renderRange(){const cutoff=Date.now()-selectedHours*3600000;const rows=allFeeds.filter(f=>new Date(f.created_at).getTime()>=cutoff);
+const labels=rows.map(f=>fmtDate(f.created_at,selectedHours>24));
+tempChart.data.labels=labels;tempChart.data.datasets[0].data=rows.map(f=>f.field1==null?null:Number(f.field1));humChart.data.labels=labels;humChart.data.datasets[0].data=rows.map(f=>f.field2==null?null:Number(f.field2));
+tempChart.update();humChart.update();setStats("temp",values(rows,"field1"),"°");setStats("hum",values(rows,"field2"),"%");
+document.querySelectorAll(".range").forEach(g=>g.querySelectorAll("button").forEach(b=>b.classList.toggle("active",Number(b.dataset.range)===selectedHours)))}
+document.querySelectorAll(".range button").forEach(b=>b.addEventListener("click",()=>{selectedHours=Number(b.dataset.range);renderRange()}));
+async function loadData(){const st=document.getElementById("statusText"),dot=document.getElementById("statusDot");try{
+const r=await fetch(API,{cache:"no-store"});if(!r.ok)throw Error(`Risposta HTTP ${r.status}`);const j=await r.json();
+allFeeds=(j.feeds||[]).filter(f=>f.field1!==null||f.field2!==null);if(!allFeeds.length)throw Error("Nessuna misura: verifica che il canale sia pubblico e contenga dati.");
+const latest=[...allFeeds].reverse().find(f=>f.field1!==null||f.field2!==null);
+document.getElementById("temperature").innerHTML=`${latest.field1!=null?Number(latest.field1).toFixed(2):"—"} <span class="unit">°C</span>`;
+document.getElementById("humidity").innerHTML=`${latest.field2!=null?Number(latest.field2).toFixed(2):"—"} <span class="unit">%</span>`;
+document.getElementById("tempTime").textContent=`Ultima misurazione: ${fmtDate(latest.created_at,true)}`;
+document.getElementById("humTime").textContent=`Ultima misurazione: ${fmtDate(latest.created_at,true)}`;
+renderRange();document.getElementById("updated").textContent=`Ultimo controllo: ${new Date().toLocaleTimeString("it-IT")}`;
+document.getElementById("lastEntry").textContent=`Ultima registrazione: ${fmtDate(latest.created_at,true)}`;st.textContent="Collegata a ThingSpeak";dot.classList.add("ok");
+}catch(e){st.textContent="Dati non disponibili";dot.classList.remove("ok");document.getElementById("updated").innerHTML=`<span class="error">${e.message}</span>`}}
+loadData();setInterval(loadData,60000);
+</script></body></html>
